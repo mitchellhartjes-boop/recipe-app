@@ -7,6 +7,14 @@ import { apiUrl } from '../lib/api'
 import { SunIcon, MoonIcon, LogOutIcon, TrashIcon, CheckIcon } from '../components/icons'
 import Portal from '../components/Portal'
 import { clearShareKey, shareKeyDiag, probeSharedStore } from '../lib/shareKey'
+import { lastCrash } from '../lib/crashLog'
+
+// A white screen leaves no trace a user can see; this is where its cause shows.
+function crashText() {
+  const c = lastCrash()
+  if (!c) return 'none recorded'
+  return `${c.at} (${c.kind}) on ${c.path}\n${c.message}${c.stack ? `\n${c.stack}` : ''}`
+}
 import SecureAccount from '../components/SecureAccount'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -244,7 +252,7 @@ export default function Settings() {
       </p>
       {diagTaps >= 3 && (
         <pre className="whitespace-pre-wrap break-all rounded-2xl bg-paper p-4 text-left font-mono text-[10px] leading-relaxed text-stone-500 shadow-card">
-          {`user: ${session?.user?.id?.slice(0, 8) ?? 'signed out'}…\n— probe —\n${probe ?? 'running…'}\n— key activity this session —\n${shareKeyDiag()}`}
+          {`user: ${session?.user?.id?.slice(0, 8) ?? 'signed out'}…\n— probe —\n${probe ?? 'running…'}\n— key activity this session —\n${shareKeyDiag()}\n— last crash —\n${crashText()}`}
         </pre>
       )}
 
