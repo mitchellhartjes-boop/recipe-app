@@ -190,12 +190,17 @@ class ShareViewController: UIViewController {
         let providers = (extensionContext?.inputItems as? [NSExtensionItem])?
             .flatMap { $0.attachments ?? [] } ?? []
 
-        // Priority: image (screenshot flow) > URL > plain text > movie.
+        // Priority: image (screenshot flow) > Safari page > URL > plain text > movie.
+        let urlProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) })
         if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
             loadImage(p)
             return
         }
-        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }) {
+        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }) {
+            loadPage(p, orURL: urlProvider)
+            return
+        }
+        if let p = urlProvider {
             loadURL(p)
             return
         }
@@ -274,6 +279,39 @@ class ShareViewController: UIViewController {
             } else {
                 self.failFast("Nothing to import from that share.")
             }
+        }
+    }
+
+    // Shared from Safari: GetPage.js ran in the page and returned its recipe
+    // data. Send the link exactly as before plus that data, which submit.mjs
+    // reads before fetching anything - the only way past a site's bot check.
+    // Anything missing or odd here makes it an ordinary link share.
+    private func loadPage(_ provider: NSItemProvider, orURL urlProvider: NSItemProvider?) {
+        provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { [weak self] item, _ in
+            guard let self else { return }
+            let results = (item as? NSDictionary)?[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary
+            guard let link = results?["url"] as? String, link.hasPrefix("http") else {
+                if let urlProvider {
+                    self.loadURL(urlProvider)
+                } else {
+                    self.failFast("Nothing to import from that share.")
+                }
+                return
+            }
+            var page: [String: Any] = [:]
+            if let ld = results?["ld"] as? [Any] {
+                page["ld"] = ld.compactMap { $0 as? String }.prefix(6).map { String($0.prefix(50_000)) }
+            }
+            if let text = results?["text"] as? String {
+                page["text"] = String(text.prefix(30_000))
+            }
+            if let title = results?["title"] as? String {
+                page["title"] = String(title.prefix(300))
+            }
+            if let image = results?["image"] as? String, image.hasPrefix("http") {
+                page["image"] = image
+            }
+            self.submit(["url": link, "page": page])
         }
     }
 

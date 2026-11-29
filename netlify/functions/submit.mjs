@@ -20,7 +20,7 @@
 // the owner's account, so older installs and the original Shortcut keep working.
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { extractReel, extractWebPage, extractRecipeFromImage, extractRecipeFromText, resolvePinterestLink, normalizeUrl } from './_lib/extract.mjs'
+import { extractReel, extractWebPage, extractWebPageFromShared, extractRecipeFromImage, extractRecipeFromText, resolvePinterestLink, normalizeUrl } from './_lib/extract.mjs'
 import { recoverFromCreatorSite } from './_lib/creatorSite.mjs'
 import { isTikTokUrl, fetchTikTokPost } from './_lib/tiktok.mjs'
 import { coverImage } from './_lib/images.mjs'
@@ -563,6 +563,33 @@ export default async (req) => {
     }
     const host = hostOf(pageUrl)
 
+    const saveWeb = async (res) => {
+      const cover = await coverImage(supabase, { srcUrl: res.imageUrl, keyHint: res.recipe.title || 'recipe' })
+      const record = toRecord(res.recipe, { url: pageUrl, sourcePlatform: 'web', sourceKind: 'web', imageUrl: cover, model: res.model })
+      const { data, error } = await insertRecipe(supabase, userId, record)
+      if (error) throw error
+      keepCharge = true
+      return json({ ok: true, status: 'saved', kind: 'web', recipe_id: data.id, title: record.title, image_url: record.image_url, message: `Saved “${record.title}” to your library.` })
+    }
+
+    // Shared from Safari: the share sheet also sent the page the user is
+    // looking at (ios/App/ShareExtension/GetPage.js). Read the recipe from that
+    // first. It needs no fetch, so it is faster, and it is the only thing that
+    // gets past a bot check like Cloudflare's "Just a moment..." page: the
+    // user's browser already passed it, and our servers never will.
+    // Only for the page that was actually shared - a Pinterest pin resolves to
+    // a different page than the one Safari had open.
+    const sharedPage = pageUrl === link && body?.page && typeof body.page === 'object' ? body.page : null
+    if (sharedPage) {
+      try {
+        const res = await extractWebPageFromShared({ url: pageUrl, page: sharedPage, apiKey })
+        if (res?.recipe?.found) return await saveWeb(res)
+      } catch (e) {
+        // Fall through to fetching the page ourselves, exactly as before.
+        console.warn(`[submit] shared page from ${host} unreadable: ${e?.message}`)
+      }
+    }
+
     // Generic web URL (recipe blog, Pinterest-resolved link, etc.) — fast path, save directly.
     let res
     try {
@@ -604,14 +631,7 @@ export default async (req) => {
       }
       throw e
     }
-    if (res.recipe.found) {
-      const cover = await coverImage(supabase, { srcUrl: res.imageUrl, keyHint: res.recipe.title || 'recipe' })
-      const record = toRecord(res.recipe, { url: pageUrl, sourcePlatform: 'web', sourceKind: 'web', imageUrl: cover, model: res.model })
-      const { data, error } = await insertRecipe(supabase, userId, record)
-      if (error) throw error
-      keepCharge = true
-      return json({ ok: true, status: 'saved', kind: 'web', recipe_id: data.id, title: record.title, image_url: record.image_url, message: `Saved “${record.title}” to your library.` })
-    }
+    if (res.recipe.found) return await saveWeb(res)
     // The page loaded but carried no recipe. Other JS-only shells (Facebook)
     // land here; Pinterest and TikTok are answered earlier, before the fetch.
     const jsOnlySite = /facebook\./i.test(host ?? '')

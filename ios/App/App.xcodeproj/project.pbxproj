@@ -20,6 +20,7 @@
 		452C8A71C3CA4721AB4D3B3F /* ShareExtension.entitlements in Resources */ = {isa = PBXBuildFile; fileRef = FFBE315B037349D097ED841A /* ShareExtension.entitlements */; };
 		EFF4D3720BD042749A6F7A29 /* SharedStorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF625B45E5BB4570A07BE49B /* SharedStorePlugin.swift */; };
 		2BAED13841544347981D2B2C /* DillaBrowserPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4BB220EFE824798BBAAAB4B /* DillaBrowserPlugin.swift */; };
+		9C4B82D35E6C4A7B9D2E1F3A /* GetPage.js in Resources */ = {isa = PBXBuildFile; fileRef = 7E3A91C24D5B4F6A8B1C0D2E /* GetPage.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		FFBE315B037349D097ED841A /* ShareExtension.entitlements */ = {isa = PBXFileReference; name = "ShareExtension.entitlements"; path = "ShareExtension.entitlements"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
 		DF625B45E5BB4570A07BE49B /* SharedStorePlugin.swift */ = {isa = PBXFileReference; name = "SharedStorePlugin.swift"; path = "SharedStorePlugin.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 		B4BB220EFE824798BBAAAB4B /* DillaBrowserPlugin.swift */ = {isa = PBXFileReference; name = "DillaBrowserPlugin.swift"; path = "DillaBrowserPlugin.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; };
+		7E3A91C24D5B4F6A8B1C0D2E /* GetPage.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = GetPage.js; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -99,6 +101,7 @@
 			isa = PBXGroup;
 			children = (
 				FE7BFA00B1DE4E4D832541CB /* ShareViewController.swift */,
+				7E3A91C24D5B4F6A8B1C0D2E /* GetPage.js */,
 				504EC3131FED79650016851F /* Info.plist */,
 				FFBE315B037349D097ED841A /* ShareExtension.entitlements */,
 			);
@@ -203,6 +206,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9C4B82D35E6C4A7B9D2E1F3A /* GetPage.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

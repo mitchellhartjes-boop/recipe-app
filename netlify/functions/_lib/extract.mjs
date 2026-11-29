@@ -399,6 +399,36 @@ export async function extractWebPage({ url, apiKey }) {
   return { source_platform: 'web', source_url: url, imageUrl, model, usage, recipe }
 }
 
+/**
+ * extractWebPage for a page the user's own browser already loaded: Safari's
+ * share sheet hands it over (ios/App/ShareExtension/GetPage.js), so nothing
+ * is fetched. That is the only way past a bot check like Cloudflare's "Just a
+ * moment..." page - the user's browser has passed it, and no server or proxy
+ * of ours will. Same prompt input as extractWebPage, so the same recipe comes
+ * out. Returns null when the payload holds nothing to read.
+ *
+ * `page` is client-supplied: only strings are read, and everything is capped.
+ * The worst a forged payload can do is put a made-up recipe in the sender's
+ * own library, which they could type in by hand anyway.
+ */
+export async function extractWebPageFromShared({ url, page, apiKey }) {
+  const ld = (Array.isArray(page?.ld) ? page.ld : [])
+    .filter((s) => typeof s === 'string' && s.trim())
+    .slice(0, 6)
+    .map((s) => s.trim())
+    // The recipe's block first, so the length cap below can't cut it off
+    // behind a site's other structured data (breadcrumbs, org info).
+    .sort((a, b) => Number(/"Recipe"/.test(b)) - Number(/"Recipe"/.test(a)))
+    .join('\n')
+    .slice(0, 12000)
+  const visible = (typeof page?.text === 'string' ? page.text : '').replace(/\s+/g, ' ').trim().slice(0, 8000)
+  if (!ld && !visible) return null
+  const text = (ld ? `Structured data (JSON-LD):\n${ld}\n\n` : '') + `Page text:\n${visible}`
+  const imageUrl = typeof page?.image === 'string' && /^https?:\/\//i.test(page.image) ? page.image : null
+  const { recipe, model, usage } = await extractRecipeFromText({ text, sourceUrl: url, apiKey })
+  return { source_platform: 'web', source_url: url, imageUrl, model, usage, recipe }
+}
+
 // Lightweight cover-image fetch for a generic page (og:image only, no Claude). Used by the
 // worker to give link-in-bio recipes a thumbnail from the recovered blog page. Never throws.
 export async function fetchPageOgImage(url) {

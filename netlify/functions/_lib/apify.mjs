@@ -155,13 +155,34 @@ export async function fetchPageViaApify(url, token, { timeoutMs = 120000, proxyG
     clearTimeout(timer)
   }
 
+  // From here on the Apify call itself WORKED and it is the site that refused
+  // or came back empty - the user's problem to route around, not ours. So these
+  // messages are written for the user and must not name a vendor: friendlyError
+  // treats any mention of Apify as an outage on our side, and that is exactly
+  // how a Cloudflare-walled site used to read "a problem on our side".
+  const host = (() => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '')
+    } catch {
+      return 'That site'
+    }
+  })()
+  // Same words submit.mjs uses when it is refused directly.
+  const refused = `${host} blocks apps from reading its pages. Screenshot the recipe and share the image instead — that works every time.`
   const item = Array.isArray(body) ? body[0] : null
-  if (!item) throw new Error('Apify returned no data for that page')
+  if (!item) {
+    console.warn(`[apify] crawler returned no item for ${host}`)
+    throw new Error(refused)
+  }
   // The crawler reports a page it could not load rather than throwing.
   if (item.crawl?.httpStatusCode && item.crawl.httpStatusCode >= 400) {
-    throw new Error(`That site returned HTTP ${item.crawl.httpStatusCode} even through Apify`)
+    console.warn(`[apify] ${host} answered HTTP ${item.crawl.httpStatusCode} through the proxy`)
+    throw new Error(refused)
   }
   const text = item.markdown || item.text || ''
-  if (!text.trim()) throw new Error('Apify loaded the page but it had no readable text')
+  if (!text.trim()) {
+    console.warn(`[apify] ${host} loaded with no readable text`)
+    throw new Error(refused)
+  }
   return { text, html: item.html || '', imageUrl: item.metadata?.image || null, title: item.metadata?.title || null }
 }

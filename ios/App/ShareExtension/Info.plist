@@ -40,12 +40,20 @@
 
 			  NOT using the Xcode default TRUEPREDICATE — claiming every type is
 			  a rejection risk and makes Dilla show up for nonsense payloads.
-			  WebPage is also omitted: it needs a JS preprocessing file and only
-			  fires from Safari, so it buys nothing here.
+
+			  WebPage + GetPage.js: from Safari, the share also carries the
+			  page itself (its recipe data), read by GetPage.js inside Safari.
+			  That is what imports sites that wall off apps with a bot check
+			  (Cloudflare "Just a moment...") - Safari already got past it.
+			  Other apps don't run the script and share a plain URL as before.
 			-->
+			<key>NSExtensionJavaScriptPreprocessingFile</key>
+			<string>GetPage</string>
 			<key>NSExtensionActivationRule</key>
 			<dict>
 				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
+				<integer>1</integer>
+				<key>NSExtensionActivationSupportsWebPageWithMaxCount</key>
 				<integer>1</integer>
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>

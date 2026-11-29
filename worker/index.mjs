@@ -13,7 +13,7 @@ import { recoverFromWeb, fetchPageOgImage, extractRecipeFromText } from '../netl
 import { rehostImage } from '../netlify/functions/_lib/images.mjs'
 import { fetchReelViaApify, fetchPageViaApify } from '../netlify/functions/_lib/apify.mjs'
 import { refundImport } from '../netlify/functions/_lib/usage.mjs'
-import { friendlyError } from '../netlify/functions/_lib/friendlyError.mjs'
+import { friendlyError, isInfraError } from '../netlify/functions/_lib/friendlyError.mjs'
 import { isTikTokUrl } from '../netlify/functions/_lib/tiktok.mjs'
 import { extractVideoViaApify } from './lib/video.mjs'
 import { sendPush, apnsConfigured } from './lib/apns.mjs'
@@ -97,6 +97,30 @@ async function notifyJob(supabase, job, outcome) {
   }
 }
 
+// Failures that are OUR plumbing (a revoked key, an exhausted vendor plan), as
+// opposed to the user's link. Users are told "a problem on our side", which is
+// right for them - but on its own that hid a dead Apify key for two weeks in
+// Nov 2026: every video import failed in seconds and every run still went
+// green. So each one is also raised as a GitHub annotation (shown on the run
+// page without signing in) and fails the run, which emails the repo owner.
+const infraFailures = []
+// Answers about ONE post from an Apify that is working fine (deleted post,
+// nothing returned). Users still get the vague message; nobody gets paged -
+// an alarm that fires on every deleted reel is an alarm people learn to ignore.
+const NOT_AN_OUTAGE = /returned no data|^Apify: /i
+
+function noteInfraFailure(jobId, message) {
+  if (!isInfraError(message) || NOT_AN_OUTAGE.test(String(message))) return
+  // The run page is public: no URLs (users' links), no tokens.
+  const safe = String(message)
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .replace(/token=[^&\s]+/gi, 'token=<redacted>')
+    .slice(0, 300)
+  infraFailures.push(safe)
+  const escaped = safe.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+  console.log(`::error title=Infrastructure failure (job ${jobId})::${escaped}`)
+}
+
 async function processJob(supabase, job) {
   console.log(`[job ${job.id}] start kind=${job.kind}`)
   await supabase.from('recipe_jobs').update({ status: 'processing' }).eq('id', job.id)
@@ -120,6 +144,7 @@ async function processJob(supabase, job) {
       }
     } catch (e) {
       console.warn(`[job ${job.id}] cover fetch failed: ${e.message}`)
+      noteInfraFailure(job.id, e.message)
     }
     await supabase.from('recipe_jobs').update({ status: 'done', recipe_id: recipeId ?? null, error: null }).eq('id', job.id)
     console.log(`[job ${job.id}] cover ${stored ? 'attached' : 'skipped'} -> recipe ${recipeId}`)
@@ -369,6 +394,7 @@ async function main() {
         // rendered verbatim on the failed-job card in the library, so it is a
         // USER-FACING column and must never carry a vendor's billing message.
         console.error(`[job ${job.id}] FAILED:`, e.message)
+        noteInfraFailure(job.id, e.message)
         await supabase
           .from('recipe_jobs')
           .update({ status: 'failed', error: friendlyError(e.message).slice(0, 500) })
@@ -407,6 +433,12 @@ async function main() {
       }
       await sleep(POLL_MS)
     }
+  }
+  if (infraFailures.length) {
+    // Every job above was still handled (marked failed, refunded, user told).
+    // Exiting non-zero only turns the run red so a person finds out.
+    console.error(`${infraFailures.length} job(s) failed on our side this run - see the annotations above.`)
+    process.exit(1)
   }
   process.exit(0)
 }
