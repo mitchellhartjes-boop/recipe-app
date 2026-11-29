@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import {
   cleanValues,
+  formAsCategorized,
   type CleanedRecipe,
   type FormIngredient,
   type RecipeFormValues,
 } from '../lib/recipeForm'
-import { CATEGORIES } from '../lib/categories'
+import { effectiveCategories, type Category } from '../lib/categories'
+import { useCategoryPrefs } from '../lib/useCategoryPrefs'
 import PhotoPicker from './PhotoPicker'
 
 // The one recipe-editing surface, shared by all three ways a recipe gets
@@ -98,37 +100,7 @@ export default function RecipeForm({
 
         <PhotoPicker value={v.imageUrl} onChange={(url) => set('imageUrl', url)} hint={v.title} />
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-stone-500">Categories</label>
-          <p className="mb-2 text-xs text-stone-400">
-            Where this shows up on your home screen. Tap to add or remove.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {CATEGORIES.map((c) => {
-              const on = v.categories.includes(c.slug)
-              return (
-                <button
-                  key={c.slug}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() =>
-                    set(
-                      'categories',
-                      on ? v.categories.filter((x) => x !== c.slug) : [...v.categories, c.slug],
-                    )
-                  }
-                  className={`rounded-full border px-3 py-1.5 text-sm transition active:scale-[0.97] ${
-                    on
-                      ? 'border-paprika-600 bg-paprika-600 text-white shadow-sm'
-                      : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 dark:bg-stone-100'
-                  }`}
-                >
-                  <span aria-hidden="true">{c.emoji}</span> {c.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <CategoryPicker v={v} setV={setV} />
 
         <div>
           <label className="mb-1 block text-xs font-medium text-stone-500">Tags (comma-separated)</label>
@@ -161,6 +133,85 @@ export default function RecipeForm({
           Cancel
         </button>
       </div>
+    </div>
+  )
+}
+
+// The user's own categories - the ones on their home screen, in that order,
+// custom ones included. It used to list the 12 built-ins, which is not the set
+// anyone actually has: custom categories were missing entirely.
+function CategoryPicker({
+  v,
+  setV,
+}: {
+  v: RecipeFormValues
+  setV: Dispatch<SetStateAction<RecipeFormValues>>
+}) {
+  const { visible, all } = useCategoryPrefs()
+  // Exactly what the home screen will show for this recipe once saved - the
+  // same function the tiles use, asked about the form's current state. While
+  // categories are automatic this follows the title and ingredients as typed.
+  const selected = effectiveCategories(formAsCategorized(v), all)
+  // Anything it's in but that's hidden from the home screen still gets a chip,
+  // or there'd be no way to take it out.
+  const shown: Category[] = [
+    ...visible,
+    ...all.filter((c) => selected.includes(c.slug) && !visible.some((x) => x.slug === c.slug)),
+  ]
+  const automatic = v.categories == null
+
+  function toggle(slug: string) {
+    // The first tap turns "automatic" into an explicit list, starting from what
+    // was shown - so changing one category never silently changes another.
+    const next = selected.includes(slug) ? selected.filter((s) => s !== slug) : [...selected, slug]
+    setV((prev) => ({ ...prev, categories: next, categoriesComplete: true, categoriesTouched: true }))
+  }
+
+  function resetToAutomatic() {
+    setV((prev) => ({ ...prev, categories: null, categoriesComplete: false, categoriesTouched: true }))
+  }
+
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-medium text-stone-500">Categories</label>
+      <p className="mb-2 text-xs text-stone-400">
+        {automatic ? (
+          'Picked automatically from the title and ingredients. Tap to change.'
+        ) : (
+          <>
+            Chosen by you ·{' '}
+            <button type="button" onClick={resetToAutomatic} className="font-medium text-paprika-700 hover:underline">
+              Pick automatically
+            </button>
+          </>
+        )}
+      </p>
+      {shown.length ? (
+        <div className="flex flex-wrap gap-2">
+          {shown.map((c) => {
+            const on = selected.includes(c.slug)
+            return (
+              <button
+                key={c.slug}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggle(c.slug)}
+                className={`rounded-full border px-3 py-1.5 text-sm transition active:scale-[0.97] ${
+                  on
+                    ? 'border-paprika-600 bg-paprika-600 text-white shadow-sm'
+                    : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 dark:bg-stone-100'
+                }`}
+              >
+                <span aria-hidden="true">{c.emoji}</span> {c.label}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="text-sm text-stone-500">
+          No categories on your home screen yet — add some with Edit categories.
+        </p>
+      )}
     </div>
   )
 }

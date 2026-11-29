@@ -25,9 +25,14 @@ export type Recipe = {
   steps: string[]
   tags: string[]
   /** Categories the USER chose. null = never set, so the keyword matcher
-   *  decides (which is how every recipe behaved before this column existed).
-   *  Non-null wins outright, including [] meaning "none, and I meant it". */
+   *  decides. See recipeInCategory for how a non-null list is read - it
+   *  depends on categories_complete. */
   categories: string[] | null
+  /** True when `categories` was saved from a picker that showed EVERY one of
+   *  the user's categories, custom ones included, so the list is the whole
+   *  truth. False for lists written by app 1.2, whose picker only knew the
+   *  built-ins - those lists say nothing about custom categories. */
+  categories_complete?: boolean
   notes: string | null
   rating: number | null
   /** How many times this has actually been cooked — drives the "Most made"

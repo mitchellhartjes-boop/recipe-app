@@ -12,6 +12,8 @@ export type Category = {
   emoji: string
   keywords: string[]
   scanIngredients?: boolean
+  /** Set on categories the user created (see useCategoryPrefs). */
+  custom?: boolean
 }
 
 export const CATEGORIES: Category[] = [
@@ -185,27 +187,38 @@ function hit(text: string, matchers: (RegExp | string)[]): boolean {
   return false
 }
 
-/** What the keyword matcher WOULD say, ignoring any user choice. Used to
- *  prefill the picker so opening a recipe and saving it never silently drops
- *  the categories it already appeared under. */
-export function derivedCategories(recipe: Recipe): string[] {
-  return CATEGORIES.filter((c) => matchesKeywords(recipe, c)).map((c) => c.slug)
+/** Just what recipeInCategory reads - so the editing form can ask the same
+ *  question about a recipe that hasn't been saved yet. */
+export type CategorizedRecipe = Pick<Recipe, 'title' | 'tags' | 'ingredients' | 'categories' | 'categories_complete'>
+
+/** Every one of `categories` the recipe belongs to, as slugs. */
+export function effectiveCategories(recipe: CategorizedRecipe, categories: Category[]): string[] {
+  return categories.filter((c) => recipeInCategory(recipe, c)).map((c) => c.slug)
 }
 
-/** The categories a recipe actually belongs to: the user's choice if they made
- *  one, otherwise the keyword matcher. */
-export function categoriesOf(recipe: Recipe): string[] {
-  return recipe.categories ?? derivedCategories(recipe)
-}
-
-export function recipeInCategory(recipe: Recipe, category: Category): boolean {
-  // A user who set categories has overruled the keywords — in both directions:
-  // one they added that keywords miss, and one they removed that keywords hit.
-  if (recipe.categories) return recipe.categories.includes(category.slug)
+/**
+ * Does this recipe belong in this category? Three cases, by what is stored:
+ *
+ *  - categories null       never chosen: the keyword matcher decides, for
+ *                          every category, including ones created later.
+ *  - categories_complete   chosen in a picker that showed every category the
+ *                          user has, custom ones too: the list is the truth,
+ *                          in both directions (added AND removed).
+ *  - neither (legacy)      written by app 1.2, whose picker only listed the 12
+ *                          built-ins and saved the list on every edit. It is
+ *                          the truth for built-ins, but it says NOTHING about
+ *                          custom categories - so those keep following their
+ *                          keywords. Reading it as complete is what made every
+ *                          edit in 1.2 silently drop a recipe out of the
+ *                          user's own categories.
+ */
+export function recipeInCategory(recipe: CategorizedRecipe, category: Category): boolean {
+  if (recipe.categories == null) return matchesKeywords(recipe, category)
+  if (recipe.categories_complete || !category.custom) return recipe.categories.includes(category.slug)
   return matchesKeywords(recipe, category)
 }
 
-function matchesKeywords(recipe: Recipe, category: Category): boolean {
+function matchesKeywords(recipe: CategorizedRecipe, category: Category): boolean {
   const matchers = matchersFor(category)
   if (!matchers.length) return false
   const base = `${recipe.title ?? ''} ${(recipe.tags ?? []).join(' ')}`.toLowerCase()
