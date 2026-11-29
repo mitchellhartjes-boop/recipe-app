@@ -33,6 +33,9 @@ const VENDOR_NOISE = [
   /\b5\d{2}\b/, // bare 5xx
   /ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed/i,
   /is not set$/i, // missing env var - a deployment problem, never the user's
+  // The post was already read fine; fetching its media file is our plumbing.
+  // Until 2026-11-29 this reached users raw as "video download failed (HTTP 403)".
+  /video download failed/i,
 ]
 
 /** True when the message describes OUR infrastructure rather than the user's request. */

@@ -59,10 +59,28 @@ async function transcribe(audioPath, groqKey, model) {
   return (await r.text()).trim()
 }
 
-// Download a direct media URL to a file (used for Apify's video URL — a plain CDN link).
+// Download a direct media URL to a file (Instagram's CDN link, or the Apify
+// key-value-store record a TikTok run saved).
+//
+// A failure here is ours, not the user's: the post was already read fine. The
+// message names the host and the query-parameter NAMES (never the URL - it can
+// carry our token) plus the start of the response body, because on 2026-11-29
+// a bare "video download failed (HTTP 403)" took real digging to explain.
+// friendlyError matches "video download failed", so users get the "our side"
+// sentence and the worker raises its outage alarm.
 async function downloadToFile(url, dest) {
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } })
-  if (!res.ok) throw new Error(`video download failed (HTTP ${res.status})`)
+  if (!res.ok) {
+    let where = 'unknown host'
+    try {
+      const u = new URL(url)
+      where = `${u.hostname} params=[${[...u.searchParams.keys()].join(',')}]`
+    } catch {
+      /* keep 'unknown host' */
+    }
+    const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200)
+    throw new Error(`video download failed (HTTP ${res.status} from ${where})${detail ? `: ${detail}` : ''}`)
+  }
   await writeFile(dest, Buffer.from(await res.arrayBuffer()))
   return dest
 }

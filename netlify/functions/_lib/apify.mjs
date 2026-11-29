@@ -48,12 +48,34 @@ export async function fetchReelViaApify(url, token, { timeoutMs = 120000 } = {})
   }
 }
 
+// The download link for a key-value-store record the actor saved (mediaUrls[0]).
+//
+// It used to arrive bare and need our token appended. If it arrives with a
+// query string already on it - a signed link (?signature=...) - the old
+// `${url}?token=` produced a SECOND '?', which corrupts that query. That is the
+// suspected cause of the TikTok downloads that 403'd on 2026-11-29, right after
+// the token outage was fixed. So: build it with URL, leave a signed link alone
+// (the signature IS the access), and never hand our token to a host that isn't
+// Apify's.
+export function withApifyAccess(mediaUrl, token) {
+  let u
+  try {
+    u = new URL(mediaUrl)
+  } catch {
+    return null
+  }
+  if (/(^|\.)apify\.com$/i.test(u.hostname) && !u.searchParams.has('signature') && token) {
+    u.searchParams.set('token', token)
+  }
+  return u.toString()
+}
+
 // TikTok via Apify (clockworks/tiktok-scraper, ~$0.002/post). Output shape
 // verified against a real run, not the docs:
 //  - the caption is `text`
 //  - with shouldDownloadVideos the file lands in Apify's key-value store and
-//    `mediaUrls[0]` points at it — the record is PRIVATE, so the token must be
-//    appended or the download 403s (verified both ways)
+//    `mediaUrls[0]` points at it — the record is PRIVATE, so it needs our token
+//    or a signature, else the download 403s (see withApifyAccess)
 //  - `videoMeta.subtitleLinks` carries TikTok's own WebVTT captions; the worker
 //    uses those as the transcript and skips the paid transcription pass
 const TIKTOK_ACTOR = 'clockworks~tiktok-scraper'
@@ -103,7 +125,7 @@ export async function fetchTikTokViaApify(url, token, { timeoutMs = 120000 } = {
 
   return {
     caption: item.text || '',
-    videoUrl: kvsUrl ? `${kvsUrl}?token=${encodeURIComponent(token)}` : null,
+    videoUrl: kvsUrl ? withApifyAccess(kvsUrl, token) : null,
     imageUrl: vm.coverUrl || vm.originalCoverUrl || null,
     author: item.authorMeta?.name || null,
     subtitleUrl: sub?.downloadLink || sub?.tiktokLink || null,
