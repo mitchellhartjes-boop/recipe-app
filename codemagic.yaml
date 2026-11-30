@@ -152,6 +152,12 @@ workflows:
       - name: Build IPA
         script: |
           set -e
+          # pipefail: without it each `xcodebuild ... | tee | xcpretty` pipeline
+          # reports xcpretty's exit status (0), so a FAILED archive skipped the
+          # error block below, and xcpretty drops lines it doesn't recognise
+          # ("xcodebuild: error: ..."). 2026-11-30 the build died 4s in with only
+          # the export step's "archive not found" and no real error anywhere.
+          set -o pipefail
           # `xcode-project build-ipa` summarises xcodebuild's output and can
           # swallow the actual diagnostic, leaving only "Failed to archive".
           # Run xcodebuild directly first so the real error is in the log; if it
