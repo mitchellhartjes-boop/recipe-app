@@ -20,6 +20,14 @@ private let kUploadSessionId = "com.mitchellhartjes.dilla.share-upload"
 private let kAppGroupId = "group.com.mitchellhartjes.dilla"
 private let kEndpoint = URL(string: "https://recipe-vault-mh.netlify.app/.netlify/functions/submit")!
 
+// Several images shared at once are read as ONE recipe: a long recipe split
+// over screenshots, or a cookbook recipe that runs onto the next page. Same cap
+// as the in-app photo import and submit.mjs; Info.plist's
+// NSExtensionActivationSupportsImageWithMaxCount matches it.
+private let kMaxPages = 5
+// submit.mjs accepts at most 6 MB of JSON per request. Leave headroom.
+private let kMaxPayloadChars = 4_800_000
+
 // A process-wide delegate for the extension's background session. It exists so
 // that a response arriving BEFORE the extension dismisses (e.g. a fast auth
 // error) is still handled and announced — a delegate:nil session would drop it,
@@ -190,10 +198,18 @@ class ShareViewController: UIViewController {
         let providers = (extensionContext?.inputItems as? [NSExtensionItem])?
             .flatMap { $0.attachments ?? [] } ?? []
 
-        // Priority: image (screenshot flow) > Safari page > URL > plain text > movie.
+        // Priority: image(s) (screenshot flow) > Safari page > URL > plain text > movie.
         let urlProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) })
-        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
-            loadImage(p)
+        let imageProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        if !imageProviders.isEmpty {
+            // Every image, in the order shared. This used to read only the
+            // first, so the second page of a long recipe was silently dropped
+            // and the user got a confidently half-finished recipe.
+            let pageProviders = Array(imageProviders.prefix(kMaxPages))
+            if pageProviders.count > 1 {
+                label.text = "Getting the recipe from \(pageProviders.count) pages…"
+            }
+            loadImages(pageProviders)
             return
         }
         if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }) {
@@ -215,32 +231,62 @@ class ShareViewController: UIViewController {
         failFast("Nothing to import from that share.")
     }
 
-    private func loadImage(_ provider: NSItemProvider) {
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
+    // The pages read so far, as upload-ready JPEGs, in the order shared.
+    private var pageJPEGs: [Data] = []
+
+    // Load the shared images ONE AT A TIME and keep only each page's small JPEG.
+    // A share extension has a ~120MB ceiling; holding five full-resolution
+    // originals at once could blow it.
+    private func loadImages(_ providers: [NSItemProvider], index: Int = 0) {
+        guard index < providers.count else {
+            submitPages()
+            return
+        }
+        let many = providers.count > 1
+        providers[index].loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
             guard let self else { return }
-            guard let url, let raw = try? Data(contentsOf: url) else {
-                self.failFast("Couldn't read that image.")
-                return
-            }
             // Re-encode to a JPEG that is (a) a media type the vision model
             // accepts — the shared file can be HEIC, which it cannot decode — and
             // (b) small enough to stay under the server's request-body limit;
             // a full-res photo base64-encodes past it. Downscale the long edge.
-            guard let jpeg = Self.jpegForUpload(raw) else {
-                self.failFast("Couldn't read that image.")
+            // Several pages go smaller: 1568px is the most the vision model
+            // looks at anyway, and five of them must fit in one request.
+            guard let url,
+                  let raw = try? Data(contentsOf: url),
+                  let jpeg = many
+                      ? Self.jpegForUpload(raw, maxEdge: 1568, quality: 0.75)
+                      : Self.jpegForUpload(raw) else {
+                self.failFast(many ? "Couldn't read one of those images — try sharing them again." : "Couldn't read that image.")
                 return
             }
-            self.submit(["image": jpeg.base64EncodedString(), "type": "image/jpeg"])
+            self.pageJPEGs.append(jpeg)
+            self.loadImages(providers, index: index + 1)
         }
     }
 
-    // Downscale to a 2048px long edge → JPEG at 0.8. Uses ImageIO thumbnailing,
-    // which scales straight from the source WITHOUT fully decoding the original
-    // into memory — important because a share extension has a ~120MB ceiling and
-    // a full-resolution photo (e.g. 48MP) would blow it if decoded whole. Also
-    // normalizes HEIC to JPEG (the vision model can't decode HEIC) and applies
-    // the EXIF orientation so the extractor sees the page upright.
-    private static func jpegForUpload(_ data: Data, maxEdge: CGFloat = 2048) -> Data? {
+    private func submitPages() {
+        var encoded = pageJPEGs.map { $0.base64EncodedString() }
+        var total = encoded.reduce(0) { $0 + $1.count }
+        if total > kMaxPayloadChars {
+            // Rare (very detailed photos): shrink every page once more rather
+            // than refuse — still plenty to read printed text.
+            encoded = pageJPEGs.compactMap { Self.jpegForUpload($0, maxEdge: 1280, quality: 0.6) }.map { $0.base64EncodedString() }
+            total = encoded.reduce(0) { $0 + $1.count }
+        }
+        guard !encoded.isEmpty, encoded.count == pageJPEGs.count, total <= kMaxPayloadChars else {
+            failFast("Those images are too large to send together — try fewer pages.")
+            return
+        }
+        submit(["images": encoded.map { ["base64": $0, "type": "image/jpeg"] }])
+    }
+
+    // Downscale to a 2048px long edge → JPEG at 0.8 (by default). Uses ImageIO
+    // thumbnailing, which scales straight from the source WITHOUT fully decoding
+    // the original into memory — important because a share extension has a
+    // ~120MB ceiling and a full-resolution photo (e.g. 48MP) would blow it if
+    // decoded whole. Also normalizes HEIC to JPEG (the vision model can't decode
+    // HEIC) and applies the EXIF orientation so the extractor sees the page upright.
+    private static func jpegForUpload(_ data: Data, maxEdge: CGFloat = 2048, quality: CGFloat = 0.8) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
         }
@@ -257,7 +303,7 @@ class ShareViewController: UIViewController {
         // instead. Only pay for the extra pass when there is actually alpha.
         let alpha = cg.alphaInfo
         let hasAlpha = !(alpha == .none || alpha == .noneSkipLast || alpha == .noneSkipFirst)
-        guard hasAlpha else { return image.jpegData(compressionQuality: 0.8) }
+        guard hasAlpha else { return image.jpegData(compressionQuality: quality) }
 
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
@@ -267,7 +313,7 @@ class ShareViewController: UIViewController {
             UIColor.white.setFill()
             ctx.fill(bounds)
             image.draw(in: bounds)
-        }.jpegData(compressionQuality: 0.8)
+        }.jpegData(compressionQuality: quality)
     }
 
     private func loadURL(_ provider: NSItemProvider) {

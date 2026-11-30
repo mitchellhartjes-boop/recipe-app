@@ -36,7 +36,10 @@
 			  URL-only rule would then either not appear or receive nothing.
 
 			  Image + Movie cover the screenshot path and the "save the reel to
-			  Photos, then share it" path.
+			  Photos, then share it" path. Up to 5 images, read together as ONE
+			  recipe (kMaxPages in ShareViewController.swift, MAX_PAGES in
+			  submit.mjs): a recipe that runs over several screenshots or
+			  cookbook pages.
 
 			  NOT using the Xcode default TRUEPREDICATE — claiming every type is
 			  a rejection risk and makes Dilla show up for nonsense payloads.
@@ -58,7 +61,7 @@
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>
 				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
-				<integer>4</integer>
+				<integer>5</integer>
 				<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
 				<integer>1</integer>
 				<key>NSExtensionActivationUsesStrictMatching</key>

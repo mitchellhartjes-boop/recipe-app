@@ -25,6 +25,7 @@ import { recoverFromCreatorSite } from './_lib/creatorSite.mjs'
 import { isTikTokUrl, fetchTikTokPost } from './_lib/tiktok.mjs'
 import { coverImage } from './_lib/images.mjs'
 import { adminClient as usageAdmin, reserveImport, refundImport, limitMessage } from './_lib/usage.mjs'
+import { friendlyError } from './_lib/friendlyError.mjs'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -187,8 +188,29 @@ function toRecord(r, { url, sourcePlatform, sourceKind, imageUrl, model }) {
   }
 }
 
+// Several images shared at once ("images": [{ base64, type }], from the 1.3
+// share extension) are pages of ONE recipe: a long recipe split over
+// screenshots, or a cookbook recipe that runs onto the next page. Same cap as
+// the in-app photo import (extract.mjs) and the share extension's kMaxPages.
+const MAX_PAGES = 5
+
+export function getImages(body) {
+  const list = body && typeof body === 'object' && Array.isArray(body.images) ? body.images : []
+  return list
+    .map((p) => {
+      if (!p || typeof p !== 'object' || typeof p.base64 !== 'string') return null
+      const base64 = p.base64.replace(/\s/g, '')
+      // Same heuristic as getImage: real images are large, garbage is not.
+      if (base64.length < 100 || /[^A-Za-z0-9+/=]/.test(base64.slice(0, 64))) return null
+      return { base64, mediaType: String(p.type ?? p.mediaType ?? 'image/jpeg').toLowerCase() }
+    })
+    .filter(Boolean)
+    .slice(0, MAX_PAGES)
+}
+
 // Pull a base64 image + media type out of the request body, accepting the shapes
 // an iOS Shortcut can send: a data: URL, a bare base64 string, or {image, type}.
+// (Share extensions before 1.3 send one image this way, too.)
 function getImage(body, urlObj) {
   let raw = null
   let type = 'image/jpeg'
@@ -256,8 +278,11 @@ export default async (req) => {
   if (!apiKey) return json({ ok: false, message: 'Server is missing ANTHROPIC_API_KEY' }, 500)
 
   const meterAdmin = usageAdmin()
-  const img = getImage(body, urlObj)
-  let chargedKind = img ? 'screenshot' : 'web'
+  // One or more pages. However many there are, it is one recipe and one import.
+  const multi = getImages(body)
+  const single = multi.length ? null : getImage(body, urlObj)
+  const pages = multi.length ? multi : single ? [single] : []
+  let chargedKind = pages.length ? 'screenshot' : 'web'
   let keepCharge = false
   const reservation = await reserveImport(meterAdmin, userId, chargedKind)
   if (!reservation.allowed) {
@@ -273,25 +298,45 @@ export default async (req) => {
   // vision reads the recipe; the screenshot is NOT used as the cover (it's full
   // of app chrome). No cover is set — the app shows its designed gradient +
   // emoji card until the user adds their own photo.
-  if (img) {
+  if (pages.length) {
+    const many = pages.length > 1
     try {
       const supabase = caller.supabase
-      const { recipe: r, model } = await extractRecipeFromImage({ base64: img.base64, mediaType: img.mediaType, apiKey })
+      const { recipe: r, model } = await extractRecipeFromImage({ images: pages, apiKey })
       if (!r.found) {
         return json({
           ok: false,
           status: 'no_recipe',
           kind: 'image',
-          message: r.notes_for_user || "Couldn't find a recipe in that screenshot. Make sure the ingredients and steps are visible.",
+          message:
+            r.notes_for_user ||
+            (many
+              ? "Couldn't find a recipe in those images. Make sure the ingredients and steps are visible and the text is sharp."
+              : "Couldn't find a recipe in that screenshot. Make sure the ingredients and steps are visible."),
         })
       }
-      const record = toRecord(r, { url: null, sourcePlatform: 'instagram', sourceKind: 'screenshot', imageUrl: null, model })
+      // A lone screenshot has always been credited to Instagram (that is where
+      // they come from). A stack of pages is a cookbook or a long printed
+      // recipe as often as not, so it gets the neutral 'manual' the in-app
+      // photo import uses - never "@Author via Instagram" on a cookbook.
+      const record = toRecord(r, { url: null, sourcePlatform: many ? 'manual' : 'instagram', sourceKind: 'screenshot', imageUrl: null, model })
       const { data, error } = await insertRecipe(supabase, userId, record)
       if (error) throw error
       keepCharge = true
-      return json({ ok: true, status: 'saved', kind: 'screenshot', recipe_id: data.id, title: record.title, image_url: record.image_url, message: `Saved “${record.title}” from your screenshot.` })
+      return json({
+        ok: true,
+        status: 'saved',
+        kind: 'screenshot',
+        recipe_id: data.id,
+        title: record.title,
+        image_url: record.image_url,
+        message: many ? `Saved “${record.title}” from ${pages.length} pages.` : `Saved “${record.title}” from your screenshot.`,
+      })
     } catch (e) {
-      return json({ ok: false, message: e?.message || 'Could not read the screenshot.' }, 502)
+      // The raw reason goes to the log; the user gets a human one (this lands
+      // in a notification, so a vendor error must never reach it verbatim).
+      console.error('[submit] image import failed:', e?.message)
+      return json({ ok: false, message: friendlyError(e?.message, 'Could not read the screenshot.') }, 502)
     } finally {
       await releaseIfUnused()
     }
@@ -643,7 +688,11 @@ export default async (req) => {
         : 'Couldn’t find a recipe at that link. If you can see the recipe on screen, screenshot it and share the image instead.',
     })
   } catch (e) {
-    return json({ ok: false, message: e?.message || 'Something went wrong.' }, 502)
+    // Our own written messages pass through friendlyError untouched; a vendor,
+    // billing or transport error becomes the "our side" sentence instead of
+    // landing in the user's notification verbatim.
+    console.error('[submit] failed:', e?.message)
+    return json({ ok: false, message: friendlyError(e?.message, 'Something went wrong.') }, 502)
   } finally {
     // Any path that didn't actually save or queue something hands its slot back,
     // including thrown errors — a failed import shouldn't cost the user quota.
