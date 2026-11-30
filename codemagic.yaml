@@ -36,7 +36,15 @@ workflows:
         XCODE_PROJECT: "ios/App/App.xcodeproj"
         XCODE_SCHEME: "App"
       node: 22.14.0 # Capacitor CLI requires Node >= 22
-      xcode: latest # must be Xcode 26+ / iOS 26 SDK for App Store submission
+      # PINNED, not `latest`. On 2026-11-30 `latest` became Xcode 27.2 and the
+      # 1.3 build died at once: Xcode 27 refuses a file reference that sits in
+      # two groups (fixed in the project since), and the iOS 27 SDK is also
+      # where Apple stops launching apps that haven't adopted the UIScene life
+      # cycle - this app hasn't (no UIApplicationSceneManifest). 26.6 is the
+      # last Xcode 26 and meets the store's iOS 26 SDK minimum. Move to 27 as
+      # its own task (scene adoption + a TestFlight pass) before Apple requires
+      # the iOS 27 SDK, which in past years has been each April.
+      xcode: 26.6
     triggering:
       events:
         - push

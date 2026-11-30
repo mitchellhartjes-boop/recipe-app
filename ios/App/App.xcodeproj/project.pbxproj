@@ -40,6 +40,7 @@
 		DF625B45E5BB4570A07BE49B /* SharedStorePlugin.swift */ = {isa = PBXFileReference; name = "SharedStorePlugin.swift"; path = "SharedStorePlugin.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 		B4BB220EFE824798BBAAAB4B /* DillaBrowserPlugin.swift */ = {isa = PBXFileReference; name = "DillaBrowserPlugin.swift"; path = "DillaBrowserPlugin.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; };
 		7E3A91C24D5B4F6A8B1C0D2E /* GetPage.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = GetPage.js; sourceTree = "<group>"; };
+		1F6D2B8A4C7E4E0F9A3B5C6D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -102,7 +103,7 @@
 			children = (
 				FE7BFA00B1DE4E4D832541CB /* ShareViewController.swift */,
 				7E3A91C24D5B4F6A8B1C0D2E /* GetPage.js */,
-				504EC3131FED79650016851F /* Info.plist */,
+				1F6D2B8A4C7E4E0F9A3B5C6D /* Info.plist */,
 				FFBE315B037349D097ED841A /* ShareExtension.entitlements */,
 			);
 			name = ShareExtension;

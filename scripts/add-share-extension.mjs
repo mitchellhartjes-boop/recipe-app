@@ -461,15 +461,36 @@ proj.addBuildPhase(
   'app_extension',
   GROUP_DIR,
 )
-proj.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', ext.uuid)
+// GetPage.js is the Safari preprocessing script Info.plist names
+// (NSExtensionJavaScriptPreprocessingFile); it must ship inside the .appex.
+proj.addBuildPhase(['GetPage.js'], 'PBXResourcesBuildPhase', 'Resources', ext.uuid, 'app_extension', GROUP_DIR)
 proj.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', ext.uuid)
 
 // A group so the files show up sensibly if the project is ever opened in Xcode.
 const group = proj.addPbxGroup(
-  ['ShareViewController.swift', 'Info.plist', 'ShareExtension.entitlements'],
+  ['ShareViewController.swift', 'GetPage.js', 'Info.plist', 'ShareExtension.entitlements'],
   TARGET,
   GROUP_DIR,
 )
+// addPbxGroup REUSES any file reference with the same path, so 'Info.plist'
+// became the App target's own Info.plist reference: one reference in two
+// groups. Xcode 26 tolerated that; Xcode 27 refuses to open the project ("is a
+// member of more than one group"). Give the extension its own reference.
+{
+  const objects = proj.hash.project.objects
+  const plistChild = group.pbxGroup.children.find((c) => c.comment === 'Info.plist')
+  const sharedElsewhere =
+    plistChild &&
+    Object.entries(objects.PBXGroup).some(
+      ([k, g]) => k !== group.uuid && g && typeof g === 'object' && (g.children || []).some((c) => c.value === plistChild.value),
+    )
+  if (sharedElsewhere) {
+    const refId = proj.generateUuid()
+    objects.PBXFileReference[refId] = { isa: 'PBXFileReference', lastKnownFileType: 'text.plist.xml', path: 'Info.plist', sourceTree: '"<group>"' }
+    objects.PBXFileReference[`${refId}_comment`] = 'Info.plist'
+    plistChild.value = refId
+  }
+}
 // Hang it off the main group so it isn't orphaned.
 const groups = proj.hash.project.objects.PBXGroup
 for (const key of Object.keys(groups)) {
