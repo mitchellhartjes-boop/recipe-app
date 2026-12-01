@@ -82,7 +82,7 @@ export default function PhotoImport() {
       <h2 className="font-display text-lg font-semibold">No link? Photograph it</h2>
       <p className="mt-1 text-sm text-stone-500">
         A cookbook, a recipe card, something written down. If it runs onto another page, add that
-        photo too — they’re read together as one recipe.
+        photo too. They’re read together as one recipe.
       </p>
 
       {pages.length > 0 && (

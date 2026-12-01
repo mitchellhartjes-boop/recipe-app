@@ -209,7 +209,7 @@ function CategoryPicker({
         </div>
       ) : (
         <p className="text-sm text-stone-500">
-          No categories on your home screen yet — add some with Edit categories.
+          No categories on your home screen yet. Add some with Edit categories.
         </p>
       )}
     </div>

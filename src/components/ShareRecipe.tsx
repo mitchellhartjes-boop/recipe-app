@@ -25,7 +25,7 @@ export default function ShareRecipe({ recipeId, title }: { recipeId: string; tit
       // closing the share sheet has not failed at anything.
       if (typeof navigator !== 'undefined' && navigator.share) {
         try {
-          await navigator.share({ title, text: `${title} — a recipe from Dilla`, url })
+          await navigator.share({ title, text: `${title}, a recipe from Dilla`, url })
           return
         } catch {
           /* cancelled, or unavailable — fall through to copying */
@@ -67,7 +67,7 @@ export default function ShareRecipe({ recipeId, title }: { recipeId: string; tit
 
       {copied && (
         <span className="flex items-center gap-1 text-xs text-paprika-700">
-          <CheckIcon className="h-3 w-3" /> Link copied — anyone with it can read this recipe for 30 days
+          <CheckIcon className="h-3 w-3" /> Link copied. Anyone with it can read this recipe for 30 days.
         </span>
       )}
 

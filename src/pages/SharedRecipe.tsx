@@ -147,20 +147,20 @@ export default function SharedRecipe() {
             >
               {saving ? 'Saving…' : 'Save to my library'}
             </button>
-            <p className="mt-2 text-xs text-stone-400">Free — saving a shared recipe doesn’t use a monthly import.</p>
+            <p className="mt-2 text-xs text-stone-400">Free: saving a shared recipe doesn’t use a monthly import.</p>
           </>
         ) : (
           <>
             <img src="/favicon.svg" alt="" className="mx-auto mb-3 h-12 w-12 rounded-2xl shadow-sm" />
             <p className="font-display text-lg font-semibold">Keep every recipe you love</p>
             <p className="mt-1.5 text-sm text-stone-500">
-              Dilla saves recipes from reels, videos, and blogs — written out properly, ready to cook from.
+              Dilla writes down recipes from reels, videos, and blogs, ready to cook from.
             </p>
             <Link
               to="/login"
               className="mt-4 inline-block w-full rounded-xl bg-paprika-700 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-paprika-800"
             >
-              Start cooking — no signup
+              Start cooking, no signup
             </Link>
             <p className="mt-2 flex items-center justify-center gap-1 text-xs text-stone-400">
               <CheckIcon className="h-3 w-3" /> Free, no card

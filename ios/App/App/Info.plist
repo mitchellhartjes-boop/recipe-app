@@ -60,5 +60,7 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of a recipe page to save it, or of your finished dish to use as its picture.</string>
 </dict>
 </plist>

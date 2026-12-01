@@ -270,6 +270,27 @@ class AppDelegate: UIResponder, UIApplicationDelegate, URLSessionDataDelegate, U
   }
 }
 
+// 0c. Camera purpose string. The photo features (photograph a recipe, a photo
+// of the dish) use <input capture>, which opens the camera inside the app, and
+// iOS terminates an app that touches the camera without this key. 1.3's first
+// build (2026-11-30) shipped without it and would have crashed on "Take a photo".
+{
+  const appPlist = resolve(root, 'ios/App/App/Info.plist')
+  let plist = readFileSync(appPlist, 'utf8')
+  if (!plist.includes('NSCameraUsageDescription')) {
+    plist = plist.replace(
+      /<\/dict>\s*<\/plist>\s*$/,
+      `	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of a recipe page to save it, or of your finished dish to use as its picture.</string>
+</dict>
+</plist>
+`,
+    )
+    writeFileSync(appPlist, plist)
+    console.log('Added NSCameraUsageDescription to the app Info.plist.')
+  }
+}
+
 // 1. dilla:// URL scheme in the app Info.plist (deep links; harmless to keep).
 {
   const appPlist = resolve(root, 'ios/App/App/Info.plist')
