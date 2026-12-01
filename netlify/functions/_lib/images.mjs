@@ -3,6 +3,7 @@
 // can move; downloading the bytes once and serving them from our own bucket makes them permanent.
 // Shared by the serverless functions (extract, submit) and the worker.
 import { createClient } from '@supabase/supabase-js'
+import { createHash } from 'node:crypto'
 
 const BUCKET = process.env.RECIPE_IMAGE_BUCKET || 'recipe-images'
 const WEB_UA =
@@ -29,6 +30,14 @@ let _storage = null
 
 function slug(s) {
   return String(s || 'recipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'recipe'
+}
+
+// Photos a user uploads live in a folder derived from their account, so account
+// deletion can find the ones that never made it into a recipe (picked, then
+// abandoned or replaced). upload-photo and delete-account both call this, so
+// they always agree. Hashed so a public image URL doesn't carry the account id.
+export function userPhotoFolder(userId) {
+  return `u/${createHash('sha256').update(String(userId)).digest('hex').slice(0, 32)}`
 }
 
 // Download an image URL and upload it to the public bucket. Returns a permanent public URL,
@@ -62,7 +71,7 @@ export async function rehostImage(supabase, srcUrl, keyHint = 'recipe') {
 // user photographs a dish themselves: there is no source URL to re-host, just
 // an image the client already downscaled. Same bucket and same permanence
 // guarantee as rehostImage; returns null on any problem and never throws.
-export async function uploadImageBytes(supabase, { base64, mediaType = 'image/jpeg', keyHint = 'photo' }) {
+export async function uploadImageBytes(supabase, { base64, mediaType = 'image/jpeg', keyHint = 'photo', folder = '' }) {
   // Returns { url } or { error }. rehostImage swallows failures because a
   // missing cover is cosmetic; here the user explicitly chose a photo and is
   // waiting, so "it didn't work" with no reason is not good enough - for them
@@ -78,7 +87,8 @@ export async function uploadImageBytes(supabase, { base64, mediaType = 'image/jp
     const ct = String(mediaType).toLowerCase()
     if (!ct.startsWith('image/')) return { error: `not an image type (${ct})` }
     const ext = EXT[ct] || 'jpg'
-    const key = `${slug(keyHint)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}.${ext}`
+    const name = `${slug(keyHint)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}.${ext}`
+    const key = folder ? `${folder}/${name}` : name
     const store = storageClient(supabase)
     const { error } = await store.storage.from(BUCKET).upload(key, buf, {
       contentType: ct,

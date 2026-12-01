@@ -10,6 +10,7 @@
 // service role because removing an auth.users row and purging across tables is
 // beyond what RLS grants a normal session.
 import { createClient } from '@supabase/supabase-js'
+import { userPhotoFolder } from './_lib/images.mjs'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -52,6 +53,60 @@ const OTHER_APP_TABLES = ['fishing_spots', 'fishing_catches', 'fishing_photos', 
 const TABLE_MISSING = 'PGRST205'
 const IMAGE_BUCKET = process.env.RECIPE_IMAGE_BUCKET || 'recipe-images'
 
+// The keys our own code writes: slug + base36 + extension, optionally under
+// the u/<hash>/ photo folder. Anything shaped differently is KEPT rather than
+// risk a URL-encoding mismatch making a shared image look unused.
+const SAFE_KEY = /^[a-z0-9][a-z0-9/._-]*$/i
+
+// Which stored images to remove for this user. Two sources:
+//   - every key their recipes reference (imported covers, photos they saved);
+//   - everything in their photo folder, which also holds photos they picked
+//     but never saved, or replaced. Uploads from before 2026-12-01 sit at the
+//     bucket root and are only found through a recipe.
+// A key another user's recipe still references is KEPT: saving a shared
+// recipe copies its image URL, so removing the file would blank the picture in
+// someone else's library (and the recipient deleting THEIR account would
+// otherwise destroy the sharer's photo).
+export async function imageKeysToDelete(admin, userId, bucket = IMAGE_BUCKET) {
+  const marker = `/${bucket}/`
+  const keyOf = (u) =>
+    typeof u === 'string' && u.includes(marker) ? decodeURIComponent(u.split(marker)[1].split('?')[0]) : null
+
+  const keys = new Set()
+  const { data: recipes } = await admin.from('recipe_recipes').select('image_url').eq('user_id', userId)
+  for (const r of recipes || []) {
+    const k = keyOf(r.image_url)
+    if (k) keys.add(k)
+  }
+
+  const folder = userPhotoFolder(userId)
+  for (let offset = 0; ; offset += 1000) {
+    const { data: files, error } = await admin.storage.from(bucket).list(folder, { limit: 1000, offset })
+    if (error || !files?.length) break
+    // list() also returns sub-folders, as entries with a null id.
+    for (const f of files) if (f?.id && f.name) keys.add(`${folder}/${f.name}`)
+    if (files.length < 1000) break
+  }
+
+  const candidates = [...keys].filter((k) => SAFE_KEY.test(k))
+  const keep = new Set()
+  for (let i = 0; i < candidates.length; i += 8) {
+    await Promise.all(
+      candidates.slice(i, i + 8).map(async (key) => {
+        const { count, error } = await admin
+          .from('recipe_recipes')
+          .select('id', { count: 'exact', head: true })
+          .neq('user_id', userId)
+          .like('image_url', `%${marker}${key}%`)
+        // Can't tell? Keep it. A leftover file is recoverable; a blanked
+        // picture in someone else's library is not.
+        if (error || (count ?? 0) > 0) keep.add(key)
+      }),
+    )
+  }
+  return candidates.filter((k) => !keep.has(k))
+}
+
 export default async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
   if (req.method !== 'POST') return json({ ok: false, message: 'POST only' }, 405)
@@ -76,23 +131,18 @@ export default async (req) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
 
   try {
-    // 1. Storage. Collect the keys of images THIS user's recipes reference and
-    //    remove them. Only keys inside our bucket are touched — external cover
-    //    URLs (e.g. a stock-photo CDN) have no object to delete.
-    const { data: recipes } = await admin.from('recipe_recipes').select('image_url').eq('user_id', userId)
-    const marker = `/${IMAGE_BUCKET}/`
-    const keys = (recipes || [])
-      .map((r) => r.image_url)
-      .filter((u) => typeof u === 'string' && u.includes(marker))
-      .map((u) => decodeURIComponent(u.split(marker)[1].split('?')[0]))
-      .filter(Boolean)
-    if (keys.length) {
-      // Best-effort: a failed image cleanup must not block the account deletion.
-      try {
-        await admin.storage.from(IMAGE_BUCKET).remove(keys)
-      } catch {
-        /* orphaned images can be swept later; the account still goes */
+    // 1. Storage, BEFORE the recipe rows go (the keys are read from them).
+    //    Only objects in our bucket are touched: external cover URLs (e.g. a
+    //    stock-photo CDN) have nothing to delete. Best-effort: a failed image
+    //    cleanup must not block the account deletion.
+    try {
+      const keys = await imageKeysToDelete(admin, userId)
+      for (let i = 0; i < keys.length; i += 100) {
+        const { error } = await admin.storage.from(IMAGE_BUCKET).remove(keys.slice(i, i + 100))
+        if (error) console.error('[delete-account] image cleanup:', error.message)
       }
+    } catch (e) {
+      console.error('[delete-account] image cleanup failed; the account still goes:', e?.message)
     }
 
     // 2. Every user-owned row, in an order that respects no FK (there are none

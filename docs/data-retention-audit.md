@@ -60,3 +60,19 @@ Aug 14 reply to App Review:
 | Raw transcript | No | memory only, sent to Groq/Anthropic |
 | Video file / extracted audio / frames | No | temp dir, deleted in `finally` |
 | Any playable media served to users | No — no such capability exists | — |
+
+## User-supplied images (1.3, updated 2026-12-01)
+
+These are not imports and the table above does not cover them.
+
+| Artifact | Retained? | Where |
+|---|---|---|
+| Photos read to extract a recipe (camera, library, share sheet) | No | sent to Anthropic, never stored (`imageUrl: null`) |
+| The user's own photo of the dish (`upload-photo`) | **Yes**, as that recipe's picture | Storage, `u/<sha256(user id)>/` folder |
+
+Account deletion (`delete-account.mjs`, `imageKeysToDelete`) removes every
+image the user's recipes reference plus everything in their photo folder,
+including photos picked but never saved. It KEEPS any image another user's
+recipe still references: saving a shared recipe copies its image URL, so the
+recipient's copy keeps its picture. The privacy policy says so. Photos uploaded
+before 2026-12-01 sit at the bucket root and are only found through a recipe.

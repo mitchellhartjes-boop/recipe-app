@@ -10,7 +10,7 @@
 //
 // Auth is REQUIRED. Without it this is an open file host on someone else's
 // bucket, which is a bill and an abuse channel, not a feature.
-import { uploadImageBytes, appClient } from './_lib/images.mjs'
+import { uploadImageBytes, appClient, userPhotoFolder } from './_lib/images.mjs'
 import { adminClient, userFromJwt } from './_lib/usage.mjs'
 import { friendlyError } from './_lib/friendlyError.mjs'
 
@@ -53,7 +53,14 @@ export default async (req) => {
     // functions cannot. Safe here because this endpoint already refuses anyone
     // without a valid session, so the write is authorised before we get here.
     const storage = adminClient() ?? (await appClient())
-    const result = await uploadImageBytes(storage, { base64, mediaType, keyHint: body?.hint || 'photo' })
+    // In the user's own folder, so deleting the account also removes photos
+    // that were picked but never saved to a recipe.
+    const result = await uploadImageBytes(storage, {
+      base64,
+      mediaType,
+      keyHint: body?.hint || 'photo',
+      folder: userPhotoFolder(userId),
+    })
     if (result?.error) {
       // The real reason to the log; a human sentence to the user.
       console.error('[upload-photo] storage refused:', result.error)
